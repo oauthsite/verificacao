@@ -1,5 +1,5 @@
 window.VERIFY_CONFIG = {
   WEBHOOK_URL: '',
-  BOT_ID: '',
+  BOT_ID: '1576760851459735622',
   SERVER_NAME: 'o servidor'
 };
