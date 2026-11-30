@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Verificação</title>
+  <style>
+    :root { --bg:#1e1f22; --card:#2b2d31; --text:#f2f3f5; --muted:#b5bac1; --ok:#57f287; --bad:#ed4245; --accent:#5865f2; }
+    * { box-sizing: border-box; }
+    body { margin:0; min-height:100vh; display:grid; place-items:center; background:var(--bg); color:var(--text); font-family:system-ui,-apple-system,"Segoe UI",sans-serif; padding:16px; }
+    main { background:var(--card); border-radius:14px; padding:32px 28px; width:100%; max-width:440px; text-align:center; box-shadow:0 8px 30px rgba(0,0,0,.35); }
+    h1 { font-size:22px; margin:0 0 8px; }
+    p { color:var(--muted); line-height:1.5; margin:0 0 20px; }
+    .bar { height:10px; background:#1e1f22; border-radius:999px; overflow:hidden; }
+    .fill { height:100%; width:0; background:var(--accent); border-radius:999px; transition:width .6s ease, background .3s; }
+    .pct { margin-top:10px; font-size:13px; color:var(--muted); font-variant-numeric:tabular-nums; }
+    main.ok h1 { color:var(--ok); } main.ok .fill { background:var(--ok); }
+    main.bad h1 { color:var(--bad); } main.bad .fill { background:var(--bad); }
+    @media (prefers-reduced-motion: reduce) { .fill { transition:none; } }
+  </style>
+</head>
+<body>
+  <main id="card" role="status" aria-live="polite">
+    <h1 id="title">Aguarde...</h1>
+    <p id="msg">Estamos verificando a sua conta. Não feche esta página.</p>
+    <div class="bar" aria-hidden="true"><div class="fill" id="fill"></div></div>
+    <div class="pct" id="pct">0%</div>
+  </main>
+  <script src="config.js"></script>
+  <script>
+    (function () {
+      var cfg = window.VERIFY_CONFIG || {};
+      var card = document.getElementById('card');
+      var title = document.getElementById('title');
+      var msg = document.getElementById('msg');
+      var fill = document.getElementById('fill');
+      var pct = document.getElementById('pct');
+      var progress = 0;
+      var finished = false;
+
+      function setProgress(v) {
+        progress = Math.max(progress, Math.min(100, v));
+        fill.style.width = progress + '%';
+        pct.textContent = Math.round(progress) + '%';
+      }
+      function finish(kind, t, m) {
+        finished = true;
+        card.className = kind;
+        title.textContent = t;
+        msg.textContent = m;
+        setProgress(kind === 'ok' ? 100 : progress);
+      }
+      // O progresso sobe devagar até 90% enquanto o bot confirma; os 100% só vêm com a confirmação.
+      var creep = setInterval(function () { if (!finished && progress < 90) setProgress(progress + (90 - progress) * 0.06); }, 700);
+
+      var params = new URLSearchParams(location.search);
+      var code = params.get('code');
+      var state = params.get('state');
+      var error = params.get('error');
+      // Tira o código do endereço para ele não ficar no histórico do navegador.
+      history.replaceState(null, '', location.pathname);
+
+      if (error || !code || !state) {
+        clearInterval(creep);
+        return finish('bad', 'Verificação cancelada', 'Volte ao Discord e clique em Verificar de novo.');
+      }
+      if (!cfg.WEBHOOK_URL || !cfg.BOT_ID) {
+        clearInterval(creep);
+        return finish('bad', 'Site não configurado', 'Quem administra o servidor precisa preencher o config.js.');
+      }
+
+      setProgress(8);
+      fetch(cfg.WEBHOOK_URL + '?wait=true', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          username: 'Verificação',
+          content: '<@' + cfg.BOT_ID + '> vf1 ' + state + ' ' + code,
+          allowed_mentions: { users: [cfg.BOT_ID] }
+        })
+      }).then(function (r) {
+        if (!r.ok) throw new Error('webhook ' + r.status);
+        return r.json();
+      }).then(function (sent) {
+        setProgress(30);
+        var tries = 0;
+        var timer = setInterval(function () {
+          tries += 1;
+          fetch(cfg.WEBHOOK_URL + '/messages/' + sent.id).then(function (r) {
+            if (finished) return;
+            if (r.status === 404) {
+              // A mensagem some quando o bot conclui a verificação.
+              clearInterval(timer); clearInterval(creep);
+              return finish('ok', 'Verificação concluída!', 'Tudo certo. Você já pode fechar esta página e voltar ao Discord.');
+            }
+            return r.json().then(function (m) {
+              if (m && m.reactions && m.reactions.length) {
+                clearInterval(timer); clearInterval(creep);
+                finish('bad', 'Não foi possível verificar', 'O bot recusou a verificação. Veja o motivo na mensagem privada que ele enviou no Discord.');
+              }
+            });
+          }).catch(function () { /* tenta de novo no próximo ciclo */ });
+          if (tries >= 40 && !finished) {
+            clearInterval(timer); clearInterval(creep);
+            finish('bad', 'Está demorando', 'O bot não respondeu a tempo. Confira o Discord: ele avisa por mensagem privada. Se não chegar nada, tente de novo.');
+          }
+        }, 1500);
+      }).catch(function () {
+        clearInterval(creep);
+        finish('bad', 'Falha ao enviar', 'Não consegui falar com o bot. Tente de novo em instantes ou avise a equipe.');
+      });
+    })();
+  </script>
+</body>
+</html>
