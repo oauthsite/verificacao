@@ -1,5 +1,5 @@
 window.VERIFY_CONFIG = {
-  WEBHOOK_URL: '',
+  WEBHOOK_URL: 'https://discord.com/api/webhooks/1577061697225625771/nWaNztKq5gfk3jYdLmLrYYug1_VcAM1KR08zvXNgG2b00AsaKXWD2U2L_hJhPS3FMLIM',
   BOT_ID: '1576760851459735622',
   SERVER_NAME: 'o servidor'
 };
